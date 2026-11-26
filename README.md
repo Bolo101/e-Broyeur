@@ -196,7 +196,7 @@ sudo e-broyeur --cli     # Mode CLI
 
     ```txt
     - e-Broyeur-v7.2-64bits.iso : e2f069c9adef7d19c94c8861570f1bcfe999a6065a2f0d67f5bf7199ec92e5c7
-    - e-Broyeur-v7.2-32bits.iso : 2e57e5aea14993026488a73e36c5bb0121e379fa4c655bbd028f9e7d9e682c03
+    - e-Broyeur-v7.2-32bits.iso : b48ff6eb0b7b448741ad8fc78049bc5474cd3b624b105242d4d179220d42cf81
     ```
 
 2. **Flasher sur une clé USB** :
