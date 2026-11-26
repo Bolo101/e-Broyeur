@@ -18,7 +18,7 @@ sudo apt update
 sudo apt install -y live-build python3 syslinux isolinux
 
 echo "=== Mise en place du workspace live-build ==="
-rm -rf "$WORK_DIR"
+sudo rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
 
@@ -28,6 +28,14 @@ echo "=== Configuration live-build (Debian bullseye i386) ==="
 # NOTE : --debian-installer=none évite le bug live-build i386/bullseye :
 #   "flAbsPath on localArchive/aptdir/.../dpkg/status failed (realpath: ...)"
 lb config \
+  --mirror-bootstrap=http://archive.debian.org/debian/ \
+  --mirror-chroot=http://archive.debian.org/debian/ \
+  --mirror-binary=http://archive.debian.org/debian/ \
+  --mirror-chroot-security=http://archive.debian.org/debian-security/ \
+  --mirror-binary-security=http://archive.debian.org/debian-security/ \
+  --security=false \
+  --archive-areas="main contrib non-free" \
+  --apt-options="--yes -o Acquire::Check-Valid-Until=false" \
   --distribution=bullseye \
   --architectures=i386 \
   --linux-packages=linux-image \
@@ -40,10 +48,8 @@ lb config \
 # ── Dépôts ─────────────────────────────────────────────────────────────────────
 mkdir -p config/archives
 cat << 'EOF' > config/archives/debian.list.chroot
-deb http://deb.debian.org/debian bullseye main contrib non-free
-deb-src http://deb.debian.org/debian bullseye main contrib non-free
-deb http://security.debian.org/debian-security bullseye-security main contrib non-free
-deb-src http://security.debian.org/debian-security bullseye-security main contrib non-free
+deb http://archive.debian.org/debian bullseye main contrib non-free
+deb http://archive.debian.org/debian-security bullseye-security main contrib non-free
 EOF
 
 # ── Paquets ────────────────────────────────────────────────────────────────────
