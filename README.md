@@ -195,8 +195,8 @@ sudo e-broyeur --cli     # Mode CLI
     Télécharger la version précompilée : [e-Broyeur ISO v7.1](https://archive.org/details/e-Broyeur-v7.1)
 
     ```txt
-    - e-Broyeur-v7.1-64bits.iso : 32c2c104614bcdaa4c1ca2f3899d16722ab2782193588848fa31851bbc13e413
-    - e-Broyeur-v7.1-32bits.iso : 2e57e5aea14993026488a73e36c5bb0121e379fa4c655bbd028f9e7d9e682c03
+    - e-Broyeur-v7.2-64bits.iso : e2f069c9adef7d19c94c8861570f1bcfe999a6065a2f0d67f5bf7199ec92e5c7
+    - e-Broyeur-v7.2-32bits.iso : 2e57e5aea14993026488a73e36c5bb0121e379fa4c655bbd028f9e7d9e682c03
     ```
 
 2. **Flasher sur une clé USB** :
