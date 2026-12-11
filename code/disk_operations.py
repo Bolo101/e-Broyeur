@@ -8,7 +8,7 @@ from subprocess import CalledProcessError
 
 from disk_erase import erase_disk_crypto, erase_disk_hdd, get_disk_serial, is_ssd
 from disk_format import format_disk
-from disk_partition import partition_disk
+from disk_partition import partition_disk, check_partition_table_compat, PartitionTableError
 from log_handler import log_error, log_info, log_erase_operation
 from utils import get_base_disk, get_physical_drives_for_logical_volumes, run_command
 
@@ -29,6 +29,11 @@ def process_disk(disk: str, fs_choice: str, passes: int,
             log_func(msg)
 
     try:
+        # Contrôle de compatibilité AVANT tout effacement
+        error = check_partition_table_compat(disk, partition_table)
+        if error:
+            raise PartitionTableError(error)
+
         disk_id = get_disk_serial(disk)
         _log(f"Traitement du disque : {disk_id}")
 
@@ -62,6 +67,11 @@ def process_disk(disk: str, fs_choice: str, passes: int,
         log_erase_operation(disk_id, fs_choice, method_str)
 
 
+    except PartitionTableError as e:
+        log_error(str(e))
+        if log_func:
+            log_func(str(e))
+        raise
     except FileNotFoundError as e:
         log_error(f"Commande introuvable : {e}")
         if log_func:

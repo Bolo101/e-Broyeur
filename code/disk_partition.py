@@ -1,10 +1,62 @@
 import logging
+import os
 from utils import run_command
 import sys
 import time
 from subprocess import CalledProcessError
+from typing import Optional
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+
+# Limite MBR : 2^32 secteurs adressables (LBA 32 bits)
+MBR_MAX_SECTORS = 2 ** 32
+
+
+class PartitionTableError(ValueError):
+    """Table de partitions incompatible avec la taille du disque."""
+
+
+def _read_int(path: str) -> Optional[int]:
+    try:
+        with open(path, "r") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def get_disk_geometry(disk: str) -> Optional[tuple]:
+    """Retourne (taille_en_octets, taille_secteur_logique) ou None si indéterminable."""
+    name = disk.replace('/dev/', '')
+    sectors_512 = _read_int(f"/sys/block/{name}/size")   # toujours exprimé en secteurs de 512 o
+    sector_size = _read_int(f"/sys/block/{name}/queue/logical_block_size") or 512
+    if not sectors_512:
+        return None
+    return sectors_512 * 512, sector_size
+
+
+def check_partition_table_compat(disk: str, partition_table: str) -> Optional[str]:
+    """
+    Vérifie que la table de partitions choisie supporte la taille du disque.
+    Retourne None si tout est OK (aucun message), sinon un message d'erreur.
+    """
+    if partition_table.lower() != "mbr":
+        return None  # GPT : pas de limite pratique
+
+    geometry = get_disk_geometry(disk)
+    if geometry is None:
+        return None  # taille inconnue : on ne bloque pas
+
+    size_bytes, sector_size = geometry
+    max_bytes = MBR_MAX_SECTORS * sector_size
+    if size_bytes <= max_bytes:
+        return None
+
+    def fmt(n: int) -> str:
+        return f"{n / 1e12:.1f}".replace(".", ",") + " To"
+
+    return (f"Incompatibilité : le disque {disk.replace('/dev/', '')} ({fmt(size_bytes)}) "
+            f"dépasse la limite du MBR ({fmt(max_bytes)}, secteurs de {sector_size} octets). "
+            f"Veuillez choisir GPT.")
 
 
 def get_partition_name(disk_name: str) -> str:
@@ -27,6 +79,12 @@ def partition_disk(disk: str, partition_table: str = "mbr") -> None:
     """
     table = "msdos" if partition_table.lower() == "mbr" else "gpt"
     disk_name = disk.replace('/dev/', '')
+
+    error = check_partition_table_compat(disk_name, partition_table)
+    if error:
+        logging.error(error)
+        raise PartitionTableError(error)
+
     print(f"Partitionnement de {disk_name} avec table {partition_table.upper()}...")
 
     try:
