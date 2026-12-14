@@ -10,7 +10,7 @@ from typing import Dict, List
 
 from disk_erase import get_disk_serial, is_ssd
 from utils import get_disk_list, get_base_disk
-from disk_partition import partition_disk
+from disk_partition import partition_disk, check_partition_table_compat
 from disk_format import format_disk
 from log_handler import (
     log_info,
@@ -461,18 +461,25 @@ class DiskEraserGUI:
                  fg=self._TEXT, font=('Segoe UI', 9, 'bold')).pack(anchor='w', pady=(0, 2))
         pt_row = tk.Frame(pt_block, bg=self._SURFACE)
         pt_row.pack(anchor='w')
+        self._pt_radios = {}
         for rb_text, rb_val in [("MBR", "mbr"), ("GPT", "gpt")]:
-            tk.Radiobutton(
+            rb = tk.Radiobutton(
                 pt_row, text=rb_text, value=rb_val,
                 variable=self.partition_table_var,
                 bg=self._SURFACE, fg=self._TEXT,
                 selectcolor=self._BG_ELEVATED,
                 activebackground=self._SURFACE,
                 activeforeground=self._ACCENT2,
+                disabledforeground=self._TEXT_FAINT,
                 font=('Segoe UI', 9), bd=0, highlightthickness=0,
-            ).pack(side=tk.LEFT, padx=(0, 10))
-        tk.Label(pt_block, text='Par défaut:MBR', bg=self._SURFACE,
-                 fg=self._TEXT, font=('Segoe UI', 8)).pack(anchor='w', pady=(0, 2))
+            )
+            rb.pack(side=tk.LEFT, padx=(0, 10))
+            self._pt_radios[rb_val] = rb
+        self._pt_hint_var = tk.StringVar(value='Par défaut:MBR')
+        self._pt_hint_label = tk.Label(pt_block, textvariable=self._pt_hint_var,
+                                       bg=self._SURFACE, fg=self._TEXT,
+                                       font=('Segoe UI', 8))
+        self._pt_hint_label.pack(anchor='w', pady=(0, 2))
 
         self._divider(inner, pady=6)
 
@@ -638,6 +645,7 @@ class DiskEraserGUI:
         cb = tk.Checkbutton(
             top,
             variable=var,
+            command=self._update_partition_table_options,
             bg=card_bg,
             fg=display_color,
             activebackground=card_bg,
@@ -852,6 +860,7 @@ class DiskEraserGUI:
         self._disk_count_var.set(f"{len(new_disks)} disque{'s' if len(new_disks) > 1 else ''}")
         selected_count = sum(1 for var in self.disk_vars.values() if var.get())
         self._progress_stats_var.set(f"{selected_count} sélectionné{'s' if selected_count > 1 else ''}")
+        self._update_partition_table_options()
 
     def update_method_options(self) -> None:
         method = self.erase_method_var.get()
@@ -868,6 +877,64 @@ class DiskEraserGUI:
         except tk.TclError:
             pass
 
+    def _update_partition_table_options(self) -> None:
+        """
+        Grise l'option MBR si un disque sélectionné dépasse sa limite de taille
+        et bascule alors automatiquement sur GPT. Aucun changement (ni message)
+        tant que la sélection est compatible avec MBR.
+        """
+        radios = getattr(self, '_pt_radios', None)
+        if not radios:
+            return
+
+        incompatible = []
+        for dev, var in self.disk_vars.items():
+            if not var.get() or dev in self._erasing_devs:
+                continue
+            if check_partition_table_compat(dev, 'mbr'):
+                incompatible.append(dev.replace('/dev/', ''))
+
+        try:
+            if incompatible:
+                radios['mbr'].configure(state='disabled')
+                if self.partition_table_var.get() == 'mbr':
+                    self.partition_table_var.set('gpt')
+                    self.update_gui_log(
+                        f"MBR incompatible avec {', '.join(incompatible)} "
+                        "(taille supérieure à la limite MBR) : GPT sélectionné."
+                    )
+                self._pt_hint_var.set('MBR indisponible : disque trop grand')
+                self._pt_hint_label.configure(fg=self._WARNING)
+            else:
+                radios['mbr'].configure(state='normal')
+                self._pt_hint_var.set('Par défaut:MBR')
+                self._pt_hint_label.configure(fg=self._TEXT)
+        except tk.TclError:
+            pass
+
+    def _validate_partition_table(self, disks: List[str]) -> bool:
+        """
+        Vérifie que la table de partitions choisie supporte la taille des disques.
+        Silencieux si tout est compatible ; sinon affiche une erreur et retourne False.
+        """
+        table = self.partition_table_var.get()
+        errors = []
+        for disk in disks:
+            err = check_partition_table_compat(disk, table)
+            if err:
+                errors.append(err)
+        if not errors:
+            return True
+
+        for err in errors:
+            self.update_gui_log(err)
+            log_error(err)
+        messagebox.showerror(
+            'Table de partitions incompatible',
+            '\n\n'.join(errors),
+        )
+        return False
+
     def format_only(self) -> None:
         with self._busy_lock:
             requested_disks = [disk for disk, var in self.disk_vars.items() if var.get()]
@@ -880,8 +947,15 @@ class DiskEraserGUI:
 
         if skipped_disks:
             skipped_str = '\n'.join(d.replace('/dev/', '') for d in skipped_disks)
-            
+            messagebox.showwarning(
+                'Disque(s) déjà occupé(s)',
+                f"Les disques suivants sont déjà en cours de traitement et ont été ignorés :\n\n{skipped_str}",
+            )
+
         if not selected_disks:
+            return
+
+        if not self._validate_partition_table(selected_disks):
             return
 
         disk_identifiers = []
@@ -1363,6 +1437,9 @@ class DiskEraserGUI:
             )
 
         if not selected_disks:
+            return
+
+        if not self._validate_partition_table(selected_disks):
             return
 
         active_disk_selected = any(
