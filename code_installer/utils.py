@@ -6,15 +6,30 @@ import sys
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 
-def run_command(command_list: list[str]) -> str:
+def run_command(command_list: list[str], exit_on_error: bool = True) -> str:
+    """
+    Exécute une commande et retourne sa sortie.
+    exit_on_error=True  : comportement historique (sys.exit en cas d'échec).
+    exit_on_error=False : l'exception (FileNotFoundError / CalledProcessError)
+                          est propagée à l'appelant. À utiliser dans l'interface
+                          graphique, où un support débranché en cours de lecture
+                          ne doit surtout pas faire quitter le programme.
+    """
     try:
         result = subprocess.run(command_list, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return result.stdout.decode('utf-8').strip()
     except FileNotFoundError:
         logging.error(f"Error: Command not found: {' '.join(command_list)}")
+        if not exit_on_error:
+            raise
         sys.exit(2)
-    except subprocess.CalledProcessError:
-        logging.error(f"Error: Command execution failed: {' '.join(command_list)}")
+    except subprocess.CalledProcessError as e:
+        stderr = (e.stderr or b"").decode("utf-8", errors="replace").strip()
+        detail = f" | {stderr}" if stderr else ""
+        logging.error(f"Error: Command execution failed (code {e.returncode}): "
+                      f"{' '.join(command_list)}{detail}")
+        if not exit_on_error:
+            raise
         sys.exit(1)
     except KeyboardInterrupt:
         logging.error("Operation interrupted by user (Ctrl+C)")
@@ -28,7 +43,7 @@ def get_disk_filesystem(device: str) -> str:
     Retourne le type (ex. 'ext4', 'ntfs', 'vfat') ou '—' si non détecté.
     """
     try:
-        output = run_command(["lsblk", "-o", "FSTYPE", "-n", f"/dev/{device}"])
+        output = run_command(["lsblk", "-o", "FSTYPE", "-n", f"/dev/{device}"], exit_on_error=False)
         if output:
             fstypes = [line.strip() for line in output.split('\n') if line.strip()]
             if fstypes:
@@ -44,7 +59,7 @@ def get_disk_partition_table(device: str) -> str:
     Retourne 'GPT', 'MBR', 'Aucune' ou 'Inconnue'.
     """
     try:
-        output = run_command(["lsblk", "-o", "PTTYPE", "-n", f"/dev/{device}"])
+        output = run_command(["lsblk", "-o", "PTTYPE", "-n", f"/dev/{device}"], exit_on_error=False)
         if output:
             pttypes = [line.strip().lower() for line in output.split('\n') if line.strip()]
             if pttypes:
@@ -65,7 +80,7 @@ def get_disk_label(device: str) -> str:
     Returns the label or "No Label" if none exists.
     """
     try:
-        output = run_command(["lsblk", "-o", "LABEL", "-n", f"/dev/{device}"])
+        output = run_command(["lsblk", "-o", "LABEL", "-n", f"/dev/{device}"], exit_on_error=False)
         if output and output.strip():
             labels = [line.strip() for line in output.split('\n') if line.strip()]
             if labels:
@@ -75,17 +90,21 @@ def get_disk_label(device: str) -> str:
         return "Unknown"
 
 
-def list_disks() -> str:
+def list_disks(exit_on_error: bool = True) -> str:
     """
     Get a raw string output of available disks using lsblk command.
     Returns the output of the lsblk command or an empty string if no disks found.
+    exit_on_error=False : propage l'exception au lieu d'appeler sys.exit()
+    (nécessaire pour l'interface graphique).
     """
     try:
-        output = run_command(["lsblk", "-d", "-o", "NAME,SIZE,TYPE,MODEL", "-n"])
+        output = run_command(["lsblk", "-d", "-o", "NAME,SIZE,TYPE,MODEL", "-n"],
+                             exit_on_error=exit_on_error)
         if output:
             return output
         else:
-            output = run_command(["lsblk", "-d", "-o", "NAME", "-n"])
+            output = run_command(["lsblk", "-d", "-o", "NAME", "-n"],
+                                 exit_on_error=exit_on_error)
             if output:
                 logging.info(output)
                 return output
@@ -94,9 +113,13 @@ def list_disks() -> str:
                 return ""
     except FileNotFoundError:
         logging.error("Error: `lsblk` command not found. Install `util-linux` package.")
+        if not exit_on_error:
+            raise
         sys.exit(2)
     except subprocess.CalledProcessError:
         logging.error("Error: Failed to retrieve disk information.")
+        if not exit_on_error:
+            raise
         sys.exit(1)
     except KeyboardInterrupt:
         logging.error("Disk listing interrupted by user (Ctrl+C)")
@@ -104,15 +127,19 @@ def list_disks() -> str:
         sys.exit(130)
 
 
-def get_disk_list() -> list[dict]:
+def get_disk_list(exit_on_error: bool = True) -> list[dict]:
     """
     Get list of available disks as structured data.
+    exit_on_error=False : si la commande lsblk principale échoue, l'exception
+    (CalledProcessError / FileNotFoundError) est propagée à l'appelant au lieu
+    de quitter le programme ou de retourner une liste vide (l'appelant peut
+    ainsi conserver l'affichage précédent).
     Returns a list of dictionaries with disk information.
     Each dictionary contains: 'device', 'size', 'model', 'label',
     'filesystem' and 'partition_table'.
     """
     try:
-        output = list_disks()
+        output = list_disks(exit_on_error=exit_on_error)
 
         if not output:
             logging.info("No disks found.")
@@ -144,9 +171,13 @@ def get_disk_list() -> list[dict]:
         return disks
     except FileNotFoundError as e:
         logging.error(f"Error: Command not found: {str(e)}")
+        if not exit_on_error:
+            raise
         return []
     except subprocess.CalledProcessError as e:
         logging.error(f"Error executing command: {str(e)}")
+        if not exit_on_error:
+            raise
         return []
     except (IndexError, ValueError) as e:
         logging.error(f"Error parsing disk information: {str(e)}")
@@ -202,7 +233,7 @@ def get_physical_drives_for_logical_volumes(active_devices: list) -> set:
     physical_drives = set()
 
     try:
-        disk_list = get_disk_list()
+        disk_list = get_disk_list(exit_on_error=False)
         physical_device_names = [disk['device'].replace('/dev/', '') for disk in disk_list]
 
         for physical_device in physical_device_names:
@@ -213,7 +244,7 @@ def get_physical_drives_for_logical_volumes(active_devices: list) -> set:
                     "-o", "NAME",
                     "-l",
                     "-n"
-                ])
+                ], exit_on_error=False)
 
                 device_tree = []
                 for line in output.strip().split('\n'):
@@ -242,6 +273,8 @@ def get_physical_drives_for_logical_volumes(active_devices: list) -> set:
                 logging.error(f"Could not query device tree for {physical_device}: {str(e)}")
                 continue
 
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        logging.error(f"Could not list disks for logical volume mapping: {str(e)}")
     except (AttributeError, TypeError) as e:
         logging.error(f"Error processing device data structures: {str(e)}")
     except MemoryError:

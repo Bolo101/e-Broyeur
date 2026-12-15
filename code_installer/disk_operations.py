@@ -3,6 +3,7 @@ disk_operations.py (installer) – Orchestration effacement / partition / format
 Identique au mode live mais enregistre chaque succès dans le compteur de supports.
 """
 import re
+import threading
 import time
 from subprocess import CalledProcessError
 
@@ -12,6 +13,12 @@ from disk_partition import partition_disk, check_partition_table_compat, Partiti
 from log_handler import log_error, log_info, log_erase_operation
 from stats_manager import record_wipe
 from utils import get_base_disk, get_physical_drives_for_logical_volumes, run_command
+
+
+# Verrou global : plusieurs disques (et plusieurs lots) sont traités en parallèle
+# dans des threads différents. Les écritures du journal d'opérations et du
+# compteur de supports (fichiers partagés) doivent donc être sérialisées.
+_RECORD_LOCK = threading.Lock()
 
 
 def process_disk(disk: str, fs_choice: str, passes: int,
@@ -64,11 +71,10 @@ def process_disk(disk: str, fs_choice: str, passes: int,
         _log(f"Formatage de {disk_id} en {fs_choice}")
         format_disk(disk, fs_choice, label=label)
 
-        # ── Journalisation opération ──
-        log_erase_operation(disk_id, fs_choice, method_str)
-
-        # ── Compteur ──
-        count = record_wipe(disk_id, fs_choice, method_str)
+        # ── Journalisation opération + compteur (sérialisés entre threads) ──
+        with _RECORD_LOCK:
+            log_erase_operation(disk_id, fs_choice, method_str)
+            count = record_wipe(disk_id, fs_choice, method_str)
         _log(f"✓ Disque {disk_id} traité avec succès. Total supports blanchis : {count}")
 
     except PartitionTableError as e:
