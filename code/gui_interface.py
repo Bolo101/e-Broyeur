@@ -73,6 +73,9 @@ class DiskEraserGUI:
         # Verrou protégeant les accès concurrents à _erasing_devs depuis les
         # différents threads d'effacement/formatage lancés en parallèle.
         self._busy_lock = threading.Lock()
+        # Coalescence des rafraîchissements demandés depuis les threads de travail
+        self._refresh_scheduled = False
+        self._last_refresh_error = None
         self._disk_row_cache: Dict[str, dict] = {}
         self._disk_rows: Dict[str, dict] = {}
         self._progress_phase_var = tk.StringVar(value="En attente")
@@ -583,9 +586,44 @@ class DiskEraserGUI:
         self._update_label_options()
         self._set_status('Prêt', 'idle')
 
-    def _auto_refresh_disks(self) -> None:
-        if not self._erasing_devs:
+    def _safe_refresh(self) -> None:
+        """
+        Rafraîchit la liste des disques sans jamais laisser une exception (ni un
+        SystemExit venu d'un sys.exit() de bas niveau) remonter dans la boucle
+        Tkinter : Tk ne rattrape pas SystemExit et quitterait le programme.
+        """
+        try:
             self.refresh_disks()
+        except (Exception, SystemExit) as e:
+            msg = f"Erreur lors du rafraîchissement des disques : {e!r}"
+            if msg != self._last_refresh_error:
+                self._last_refresh_error = msg
+                log_error(msg)
+
+    def _request_refresh(self) -> None:
+        """
+        Demande un rafraîchissement depuis N'IMPORTE quel thread.
+        Les demandes multiples sont fusionnées en une seule exécution dans le
+        thread principal (évite l'empilement de lsblk et le gel de l'interface).
+        """
+        if self._refresh_scheduled:
+            return
+        self._refresh_scheduled = True
+        try:
+            self.root.after(0, self._run_scheduled_refresh)
+        except (tk.TclError, RuntimeError):
+            self._refresh_scheduled = False
+
+    def _run_scheduled_refresh(self) -> None:
+        self._refresh_scheduled = False
+        self._safe_refresh()
+
+    def _auto_refresh_disks(self) -> None:
+        # Le rafraîchissement reste actif pendant les effacements/formatages :
+        # les disques occupés sont simplement affichés « EN COURS » et
+        # verrouillés, ce qui permet de brancher de nouveaux supports et de
+        # lancer un lot supplémentaire en parallèle.
+        self._safe_refresh()
         self.root.after(self._REFRESH_INTERVAL_MS, self._auto_refresh_disks)
 
     @staticmethod
@@ -791,16 +829,21 @@ class DiskEraserGUI:
 
     def refresh_disks(self) -> None:
         try:
-            new_disks = get_disk_list()
-        except (CalledProcessError, SubprocessError, FileNotFoundError, IOError, OSError) as e:
+            new_disks = get_disk_list(exit_on_error=False)
+        except (CalledProcessError, SubprocessError, FileNotFoundError, IOError, OSError, SystemExit) as e:
+            # Échec transitoire (ex. support débranché pendant la lecture) :
+            # on CONSERVE l'affichage actuel au lieu de vider la liste.
             error_msg = f"Erreur lors de la récupération des disques : {str(e)}"
-            self.update_gui_log(error_msg)
-            log_error(error_msg)
-            new_disks = []
+            if error_msg != self._last_refresh_error:
+                self._last_refresh_error = error_msg
+                self.update_gui_log(error_msg)
+                log_error(error_msg)
+            return
+        self._last_refresh_error = None
 
         try:
             active_base_disks = get_active_disk()
-        except Exception as e:
+        except (Exception, SystemExit) as e:
             self.update_gui_log(f"Erreur lors de la détection du disque actif : {str(e)}")
             active_base_disks = None
         active_physical_drives = set(active_base_disks) if active_base_disks else set()
@@ -952,6 +995,59 @@ class DiskEraserGUI:
         )
         return False
 
+    @staticmethod
+    def _snapshot_serials(disks: List[str]) -> Dict[str, str]:
+        """Identité (WWN/numéro de série) de chaque disque au moment de la sélection."""
+        snap: Dict[str, str] = {}
+        for disk in disks:
+            name = disk.replace('/dev/', '')
+            try:
+                snap[disk] = get_disk_serial(name)
+            except (Exception, SystemExit):
+                snap[disk] = f"UNKNOWN_{name}"
+        return snap
+
+    def _verify_and_reserve(self, disks: List[str], expected: Dict[str, str]) -> bool:
+        """
+        1) Vérifie que chaque /dev/xxx désigne toujours LE MÊME support que celui
+           affiché dans la confirmation (une clé débranchée puis une autre
+           rebranchée sous le même nom pendant la boîte de dialogue ne doit
+           jamais être effacée par erreur).
+        2) Réserve ATOMIQUEMENT les disques (aucun autre lot ne peut les prendre).
+        Retourne False (et informe l'utilisateur) si l'une des deux étapes échoue.
+        """
+        changed = []
+        for disk in disks:
+            name = disk.replace('/dev/', '')
+            try:
+                current = get_disk_serial(name)
+            except (Exception, SystemExit):
+                current = f"UNKNOWN_{name}"
+            if not os.path.exists(f"/sys/block/{name}") or current != expected.get(disk):
+                changed.append(name)
+        if changed:
+            messagebox.showerror(
+                'Support modifié',
+                "Les supports suivants ont été retirés ou remplacés pendant la confirmation :\n\n"
+                + '\n'.join(changed)
+                + "\n\nL'opération est annulée par sécurité. Relancez-la après avoir vérifié la sélection.",
+            )
+            self._request_refresh()
+            return False
+
+        with self._busy_lock:
+            conflicts = [d for d in disks if d in self._erasing_devs]
+            if not conflicts:
+                self._erasing_devs.update(disks)
+        if conflicts:
+            messagebox.showwarning(
+                'Disque(s) déjà occupé(s)',
+                "Ces disques viennent d'être pris par une autre opération :\n\n"
+                + '\n'.join(d.replace('/dev/', '') for d in conflicts),
+            )
+            return False
+        return True
+
     def format_only(self) -> None:
         with self._busy_lock:
             requested_disks = [disk for disk, var in self.disk_vars.items() if var.get()]
@@ -975,6 +1071,7 @@ class DiskEraserGUI:
         if not self._validate_partition_table(selected_disks):
             return
 
+        expected_serials = self._snapshot_serials(selected_disks)
         disk_identifiers = []
         for disk in selected_disks:
             disk_name = disk.replace('/dev/', '')
@@ -1008,8 +1105,8 @@ class DiskEraserGUI:
         ):
             return
 
-        with self._busy_lock:
-            self._erasing_devs.update(selected_disks)
+        if not self._verify_and_reserve(selected_disks, expected_serials):
+            return
         self.refresh_disks()
 
         self._set_status('Préparation du formatage…', 'busy')
@@ -1066,7 +1163,7 @@ class DiskEraserGUI:
                     finally:
                         with self._busy_lock:
                             self._erasing_devs.discard(disk)
-                        self.refresh_disks()
+                        self._request_refresh()
         except Exception as e:
             error_msg = f"Erreur du pool de threads pendant le formatage : {str(e)}"
             self.update_gui_log(error_msg)
@@ -1076,7 +1173,7 @@ class DiskEraserGUI:
             # ceux d'un autre lot d'effacement/formatage lancé en parallèle.
             with self._busy_lock:
                 self._erasing_devs.difference_update(disks)
-            self.refresh_disks()
+            self._request_refresh()
 
         log_info('Format process completed')
         # ── FIX : délégation au thread principal pour garantir l'ordre log → popup ──
@@ -1084,10 +1181,15 @@ class DiskEraserGUI:
 
     def _on_format_complete(self) -> None:
         """Appelé sur le thread principal à la fin du formatage."""
-        self._set_status('Formatage terminé', 'idle')
-        self._progress_phase_var.set('Terminé')
-        self._progress_detail_var.set('Opération de formatage terminée')
-        self.update_gui_log("Operation completed")
+        with self._busy_lock:
+            still_busy = bool(self._erasing_devs)
+        if still_busy:
+            self.update_gui_log("Lot de formatage terminé (d'autres opérations sont encore en cours)")
+        else:
+            self._set_status('Formatage terminé', 'idle')
+            self._progress_phase_var.set('Terminé')
+            self._progress_detail_var.set('Opération de formatage terminée')
+            self.update_gui_log("Operation completed")
         try:
             messagebox.showinfo('Terminé', "L'opération de formatage est terminée.")
         except tk.TclError as e:
@@ -1111,6 +1213,10 @@ class DiskEraserGUI:
             format_disk(disk_name, fs_choice, label=label)
             self.update_gui_log(f"{disk_name} formaté avec succès en {fs_choice}")
             log_info(f"Successfully formatted {disk_name} as {fs_choice}")
+        except SystemExit as e:
+            error_msg = f"Erreur lors du formatage de {disk_name} : commande interrompue (code {e.code})"
+            self.update_gui_log(error_msg)
+            log_error(error_msg)
         except (CalledProcessError, FileNotFoundError, PermissionError, IOError, OSError,
                 MemoryError, ValueError, TypeError, RuntimeError) as e:
             error_msg = f"Erreur lors du formatage de {disk_name} : {str(e)}"
@@ -1522,6 +1628,7 @@ class DiskEraserGUI:
 
         fs_choice = self.filesystem_var.get()
 
+        expected_serials = self._snapshot_serials(selected_disks)
         disk_identifiers = []
         for disk in selected_disks:
             disk_name = disk.replace('/dev/', '')
@@ -1543,9 +1650,9 @@ class DiskEraserGUI:
         ):
             return
 
-        with self._busy_lock:
-            self._erasing_devs.update(selected_disks)
-        self.disk_progress = {disk: 0.0 for disk in selected_disks}
+        if not self._verify_and_reserve(selected_disks, expected_serials):
+            return
+        self.disk_progress.update({disk: 0.0 for disk in selected_disks})
         self.refresh_disks()
         self._progress_phase_var.set('Effacement')
         self._progress_detail_var.set('Préparation des tâches')
@@ -1609,14 +1716,14 @@ class DiskEraserGUI:
                         self._progress_stats_var.set(f"{completed_disks}/{total_disks} terminé{'s' if completed_disks > 1 else ''}")
                         self._progress_detail_var.set(f"Terminé : {disk.replace('/dev/', '')}")
                         self._set_status(f"Effacement : {completed_disks}/{total_disks} terminé", 'busy')
-                        self.refresh_disks()
+                        self._request_refresh()
                     except Exception as e:
                         with self._busy_lock:
                             self._erasing_devs.discard(disk)
                         error_msg = f"Erreur lors du traitement du disque {disk} : {str(e)}"
                         self.update_gui_log(error_msg)
                         log_error(error_msg)
-                        self.refresh_disks()
+                        self._request_refresh()
         except Exception as e:
             error_msg = f"Erreur du pool de threads pendant l'effacement : {str(e)}"
             self.update_gui_log(error_msg)
@@ -1628,7 +1735,7 @@ class DiskEraserGUI:
                 self._erasing_devs.difference_update(disks)
             for disk in disks:
                 self.disk_progress.pop(disk, None)
-            self.refresh_disks()
+            self._request_refresh()
 
         log_info('Erasure process completed')
         # ── FIX : délégation au thread principal pour garantir l'ordre log → popup ──
@@ -1636,11 +1743,16 @@ class DiskEraserGUI:
 
     def _on_erase_complete(self) -> None:
         """Appelé sur le thread principal à la fin de l'effacement."""
-        self.update_progress(100)
-        self._progress_phase_var.set('Terminé')
-        self._progress_detail_var.set("L'opération d'effacement est terminée")
-        self._set_status('Effacement terminé', 'idle')
-        self.update_gui_log("Operation completed")
+        with self._busy_lock:
+            still_busy = bool(self._erasing_devs)
+        if still_busy:
+            self.update_gui_log("Lot d'effacement terminé (d'autres opérations sont encore en cours)")
+        else:
+            self.update_progress(100)
+            self._progress_phase_var.set('Terminé')
+            self._progress_detail_var.set("L'opération d'effacement est terminée")
+            self._set_status('Effacement terminé', 'idle')
+            self.update_gui_log("Operation completed")
         try:
             messagebox.showinfo('Terminé', "L'opération d'effacement est terminée.")
         except tk.TclError as e:
@@ -1677,6 +1789,12 @@ class DiskEraserGUI:
                 process_disk(disk_name, fs_choice, passes, use_crypto, crypto_fill, log_func=self.update_gui_log)
             self.update_individual_progress(disk, 100)
             log_erase_operation(disk_name, fs_choice, erase_method)
+        except SystemExit as e:
+            # disk_erase/utils appellent sys.exit() en cas d'échec : dans un thread
+            # cela ne doit ni passer inaperçu ni casser la gestion du lot.
+            msg = f"Erreur lors du traitement de {disk_name} : commande interrompue (code {e.code})"
+            self.update_gui_log(msg)
+            raise RuntimeError(msg) from e
         except Exception as e:
             self.update_gui_log(f"Erreur lors du traitement de {disk_name} : {str(e)}")
             raise
@@ -1691,10 +1809,11 @@ class DiskEraserGUI:
         self._recompute_global_progress()
 
     def _recompute_global_progress(self) -> None:
-        if not self.disk_progress:
+        values = list(self.disk_progress.values())  # copie : d'autres threads modifient le dict
+        if not values:
             self.update_progress(0)
             return
-        avg = sum(self.disk_progress.values()) / len(self.disk_progress)
+        avg = sum(values) / len(values)
         self.update_progress(avg)
 
     def update_progress(self, value: float) -> None:
