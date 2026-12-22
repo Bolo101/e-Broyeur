@@ -9,13 +9,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List
 
 from disk_erase import get_disk_serial, is_ssd
-from utils import get_disk_list, get_base_disk
+from utils import get_disk_list, get_base_disk, check_disk_not_in_use
 from disk_partition import partition_disk, check_partition_table_compat
 from disk_format import format_disk
 from log_handler import (
     log_info,
     log_error,
-    log_erase_operation,
     session_start,
     session_end,
 )
@@ -1190,6 +1189,7 @@ class DiskEraserGUI:
             self._progress_detail_var.set(f"Formatage de {disk_name}")
             log_info(f"Formatting {disk_name} as {fs_choice}")
         try:
+            check_disk_not_in_use(disk_name)
             partition_disk(disk_name, partition_table=partition_table)
             self.update_gui_log(f"Partitionnement de {disk_name} effectué ({partition_table.upper()})")
             format_disk(disk_name, fs_choice, label=label)
@@ -1199,6 +1199,7 @@ class DiskEraserGUI:
             error_msg = f"Erreur lors du formatage de {disk_name} : commande interrompue (code {e.code})"
             self.update_gui_log(error_msg)
             log_error(error_msg)
+            raise RuntimeError(error_msg) from e
         except (CalledProcessError, FileNotFoundError, PermissionError, IOError, OSError,
                 MemoryError, ValueError, TypeError, RuntimeError) as e:
             error_msg = f"Erreur lors du formatage de {disk_name} : {str(e)}"
@@ -1596,17 +1597,8 @@ class DiskEraserGUI:
             except Exception:
                 disk_identifier = disk_name
             disk_identifiers.append(disk_identifier)
-            fs_choice = self.filesystem_var.get()
-            if erase_method == 'crypto':
-                method_description = f"effacement cryptographique avec remplissage {self.crypto_fill_var.get()}"
-            else:
-                method_description = f"écrasement standard en {self.passes_var.get()} passes"
-            try:
-                log_erase_operation(disk_identifier, fs_choice, method_description)
-            except Exception as e:
-                self.update_gui_log(f"Erreur lors de la journalisation de l’opération pour {disk_identifier} : {str(e)}")
-                log_error(f"Erreur lors de la journalisation de l’opération pour {disk_identifier} : {str(e)}")
 
+        fs_choice = self.filesystem_var.get()
         disk_list = '\n'.join(disk_identifiers)
         method_info = (
             f"avec effacement cryptographique et remplissage {self.crypto_fill_var.get()}"

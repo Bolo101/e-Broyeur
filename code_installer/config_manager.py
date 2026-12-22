@@ -60,8 +60,8 @@ def _write_config(data: dict) -> None:
 # ── API mot de passe ───────────────────────────────────────────────────────────
 
 def is_password_set() -> bool:
-    """Vérifie qu'un mot de passe admin a déjà été configuré."""
-    return os.path.isfile(ADMIN_CRED_FILE)
+    """Vérifie qu'un mot de passe admin autre que celui d'usine a été configuré."""
+    return os.path.isfile(ADMIN_CRED_FILE) and not is_default_password()
 
 
 def is_default_password() -> bool:
