@@ -173,29 +173,13 @@ Section "Monitor"
 EndSection
 EOF
 
-# ── Code Live ─────────────────────────────────────────────────────────────────
-echo "=== Copie du code live ==="
-mkdir -p config/includes.chroot/usr/local/bin/
-cp -r "${CODE_DIR}"/* config/includes.chroot/usr/local/bin/ 2>/dev/null || true
-chmod +x config/includes.chroot/usr/local/bin/*.py 2>/dev/null || true
-
-cat << 'WRAPPER' > config/includes.chroot/usr/local/bin/broyeur
-#!/bin/bash
-exec python3 /usr/local/bin/main.py "$@"
-WRAPPER
-chmod +x config/includes.chroot/usr/local/bin/broyeur
-
-# ── Code Installer ────────────────────────────────────────────────────────────
-echo "=== Copie du code installer ==="
-mkdir -p config/includes.chroot/usr/local/bin_installer/
-cp -r "${CODE_INSTALLER_DIR}"/* config/includes.chroot/usr/local/bin_installer/ 2>/dev/null || true
-chmod +x config/includes.chroot/usr/local/bin_installer/*.py 2>/dev/null || true
-
-cat << 'WRAPPER' > config/includes.chroot/usr/local/bin_installer/broyeur-installer
-#!/bin/bash
-exec python3 /usr/local/bin_installer/main.py "$@"
-WRAPPER
-chmod +x config/includes.chroot/usr/local/bin_installer/broyeur-installer
+# ── Code (paquet .deb) ────────────────────────────────────────────────────────
+echo "=== Construction et intégration du paquet ebroyeur ==="
+rm -f "$CODE_DIR"/../ebroyeur_*_all.deb
+bash "$CODE_DIR/../build-deb.sh"
+mkdir -p config/packages.chroot
+cp "$CODE_DIR"/../ebroyeur_*_all.deb config/packages.chroot/
+mkdir -p config/includes.chroot/usr/local/bin
 
 mkdir -p config/includes.chroot/var/log/e-broyeur/pdf/
 mkdir -p config/includes.chroot/var/lib/e-broyeur/
@@ -250,7 +234,7 @@ if grep -q "installer=1" /proc/cmdline; then
     xterm -title "E-Broyeur - Installateur" -fa "Monospace" -fs 12 \
           -e "sudo /usr/local/bin/install-to-disk.sh"
 else
-    sudo /usr/local/bin/broyeur
+    sudo /usr/bin/broyeur
 fi
 
 kill "$WM_PID" 2>/dev/null || true
@@ -278,7 +262,7 @@ xset s noblank   2>/dev/null || true
 xfwm4 --compositor=off &
 WM_PID=$!
 sleep 1
-sudo /usr/local/bin_installer/broyeur-installer
+sudo /usr/bin/broyeur-installer
 xterm -title "Session administrateur" -fa "Monospace" -fs 12 &
 kill "$WM_PID" 2>/dev/null || true
 EOF
@@ -432,12 +416,12 @@ cat > "$TARGET_MNT/home/user/.dmrc" << 'DMRC_EOF'
 Session=e-Broyeur-installer
 DMRC_EOF
 
-mkdir -p "$TARGET_MNT/var/log/e-Broyeur/pdf/"
-mkdir -p "$TARGET_MNT/var/lib/e-Broyeur/"
-mkdir -p "$TARGET_MNT/etc/e-Broyeur/"
-chmod 750 "$TARGET_MNT/var/log/e-Broyeur/" \
-          "$TARGET_MNT/var/lib/e-Broyeur/" \
-          "$TARGET_MNT/etc/e-Broyeur/"
+mkdir -p "$TARGET_MNT/var/log/e-broyeur/pdf/"
+mkdir -p "$TARGET_MNT/var/lib/e-broyeur/"
+mkdir -p "$TARGET_MNT/etc/e-broyeur/"
+chmod 750 "$TARGET_MNT/var/log/e-broyeur/" \
+          "$TARGET_MNT/var/lib/e-broyeur/" \
+          "$TARGET_MNT/etc/e-broyeur/"
 
 cat > "$TARGET_MNT/etc/default/grub" << 'GRUBCFG'
 GRUB_DEFAULT=0
