@@ -250,41 +250,33 @@ def erase_disk_crypto(device: str, filling_method: str = "random", log_func=None
             stderr=subprocess.PIPE
         )
         
-        # FIXED: Properly handle the filling method selection
-        if filling_method == "random":
-            fill_data_msg = "Filling encrypted device with random data (this may take a while)..."
-            logging.info(fill_data_msg)
-            if log_func:
-                log_func(fill_data_msg)
-                
-            fill_process = subprocess.Popen(
-                ["dd", "if=/dev/urandom", f"of=/dev/mapper/{mapper_name}", 
-                "bs=4M", "status=progress"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                universal_newlines=True
-            )
-        else:  # "zero" filling method
-            fill_data_msg = "Filling encrypted device with zeros (this may take a while)..."
-            logging.info(fill_data_msg)
-            if log_func:
-                log_func(fill_data_msg)
-                
-            fill_process = subprocess.Popen(
-                ["dd", "if=/dev/zero", f"of=/dev/mapper/{mapper_name}", 
-                "bs=4M", "status=progress"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                universal_newlines=True
-            )
-            
+        source = "/dev/urandom" if filling_method == "random" else "/dev/zero"
+        kind = "random data" if filling_method == "random" else "zeros"
+        fill_data_msg = f"Filling encrypted device with {kind} (this may take a while)..."
+        logging.info(fill_data_msg)
+        if log_func:
+            log_func(fill_data_msg)
+
+        # LC_ALL=C : messages de dd en anglais, pour reconnaître la fin normale
+        fill_process = subprocess.Popen(
+            ["dd", f"if={source}", f"of=/dev/mapper/{mapper_name}",
+             "bs=4M", "status=progress"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            env={**os.environ, "LC_ALL": "C"}
+        )
+
         # Read output in real-time to show progress
+        disk_full = False
         while True:
             try:
                 output = fill_process.stdout.readline()
                 if output == '' and fill_process.poll() is not None:
                     break
                 if output:
+                    if "No space left on device" in output:
+                        disk_full = True
                     if log_func:
                         log_func(output.strip())
                     else:
@@ -294,10 +286,14 @@ def erase_disk_crypto(device: str, filling_method: str = "random", log_func=None
                 logging.error("Fill operation interrupted by user (Ctrl+C)")
                 print("\nFill operation interrupted by user (Ctrl+C)")
                 # Make sure to close the mapper device before exiting
-                subprocess.run(["cryptsetup", "close", mapper_name], 
+                subprocess.run(["cryptsetup", "close", mapper_name],
                                check=False)
                 sys.exit(130)
-        
+
+        # dd se termine normalement en erreur quand le volume est plein
+        if fill_process.returncode != 0 and not disk_full:
+            raise subprocess.CalledProcessError(fill_process.returncode, "dd")
+
         # Step 4: Close the encrypted device
         close_msg = "Closing encrypted device..."
         logging.info(close_msg)

@@ -9,13 +9,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List
 
 from disk_erase import get_disk_serial, is_ssd
-from utils import get_disk_list, get_base_disk
+from utils import get_disk_list, get_base_disk, check_disk_not_in_use
 from disk_partition import partition_disk, check_partition_table_compat
 from disk_format import format_disk
 from log_handler import (
     log_info,
     log_error,
-    log_erase_operation,
     session_start,
     session_end,
     generate_session_pdf,
@@ -1208,6 +1207,7 @@ class DiskEraserGUI:
             self._progress_detail_var.set(f"Formatage de {disk_name}")
             log_info(f"Formatting {disk_name} as {fs_choice}")
         try:
+            check_disk_not_in_use(disk_name)
             partition_disk(disk_name, partition_table=partition_table)
             self.update_gui_log(f"Partitionnement de {disk_name} effectué ({partition_table.upper()})")
             format_disk(disk_name, fs_choice, label=label)
@@ -1217,6 +1217,7 @@ class DiskEraserGUI:
             error_msg = f"Erreur lors du formatage de {disk_name} : commande interrompue (code {e.code})"
             self.update_gui_log(error_msg)
             log_error(error_msg)
+            raise RuntimeError(error_msg) from e
         except (CalledProcessError, FileNotFoundError, PermissionError, IOError, OSError,
                 MemoryError, ValueError, TypeError, RuntimeError) as e:
             error_msg = f"Erreur lors du formatage de {disk_name} : {str(e)}"
@@ -1773,22 +1774,18 @@ class DiskEraserGUI:
         try:
             use_crypto = erase_method == 'crypto'
             crypto_fill = self.crypto_fill_var.get() if use_crypto else 'random'
-            try:
-                process_disk(
-                    disk_name,
-                    fs_choice,
-                    passes,
-                    use_crypto,
-                    crypto_fill,
-                    log_func=self.update_gui_log,
-                    label=label,
-                    progress_callback=lambda value, d=disk: self.update_individual_progress(d, value),
-                    partition_table=partition_table,
-                )
-            except TypeError:
-                process_disk(disk_name, fs_choice, passes, use_crypto, crypto_fill, log_func=self.update_gui_log)
+            process_disk(
+                disk_name,
+                fs_choice,
+                passes,
+                use_crypto,
+                crypto_fill,
+                log_func=self.update_gui_log,
+                label=label,
+                progress_callback=lambda value, d=disk: self.update_individual_progress(d, value),
+                partition_table=partition_table,
+            )
             self.update_individual_progress(disk, 100)
-            log_erase_operation(disk_name, fs_choice, erase_method)
         except SystemExit as e:
             # disk_erase/utils appellent sys.exit() en cas d'échec : dans un thread
             # cela ne doit ni passer inaperçu ni casser la gestion du lot.
