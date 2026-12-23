@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 cd "$(dirname "$0")"
-VERSION=7.2
+VERSION=7.3
 B=$(mktemp -d)
 trap 'rm -rf "$B"' EXIT
 chmod 755 "$B"
@@ -19,7 +19,7 @@ cat > "$B/DEBIAN/control" << EOF
 Package: ebroyeur
 Version: $VERSION
 Architecture: all
-Maintainer: Votre Nom <vous@example.com>
+Maintainer: zkBolo
 Depends: python3, python3-tk, pkexec, parted, cryptsetup-bin, dmsetup, util-linux, udev, e2fsprogs, dosfstools, ntfs-3g
 Description: Borne de blanchiment e-Broyeur
 EOF
