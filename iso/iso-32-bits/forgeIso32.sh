@@ -149,6 +149,8 @@ echo "=== Désactivation du blanking écran ==="
 mkdir -p config/includes.chroot/etc/X11/xorg.conf.d/
 cat << 'EOF' > config/includes.chroot/etc/X11/xorg.conf.d/10-monitor.conf
 Section "ServerFlags"
+Option "DontVTSwitch" "true"
+Option "DontZap" "true"
   Option "BlankTime" "0"
   Option "StandbyTime" "0"
   Option "SuspendTime" "0"
@@ -173,6 +175,13 @@ WRAPPER
 chmod +x config/includes.chroot/usr/local/bin/broyeur
 
 # ── Sudo sans mot de passe ─────────────────────────────────────────────────────
+# ── Aucune console texte (Ctrl+Alt+Fx, port série, shell de débogage) ─────────
+mkdir -p config/includes.chroot/etc/systemd/system/
+for unit in getty@.service autovt@.service serial-getty@.service \
+            console-getty.service container-getty@.service debug-shell.service; do
+    ln -sf /dev/null "config/includes.chroot/etc/systemd/system/${unit}"
+done
+
 mkdir -p config/includes.chroot/etc/sudoers.d/
 echo "user ALL=(ALL) NOPASSWD: ALL" > config/includes.chroot/etc/sudoers.d/passwordless
 chmod 0440 config/includes.chroot/etc/sudoers.d/passwordless
@@ -210,10 +219,13 @@ cat << 'EOF' > config/includes.chroot/usr/local/bin/broyeur-session.sh
 xset s off -dpms 2>/dev/null || true
 xset s noblank   2>/dev/null || true
 openbox &
-WM_PID=$!
 sleep 1
-sudo /usr/local/bin/broyeur
-kill "$WM_PID" 2>/dev/null || true
+
+# Kiosque : relancé s'il se ferme, la session ne se termine pas
+while true; do
+    sudo /usr/local/bin/broyeur
+    sleep 1
+done
 EOF
 chmod +x config/includes.chroot/usr/local/bin/broyeur-session.sh
 
@@ -257,6 +269,8 @@ UI vesamenu.c32
 DEFAULT live
 TIMEOUT 100
 PROMPT 0
+NOESCAPE 1
+ALLOWOPTIONS 0
 
 MENU TITLE e-Broyeur v7.2 (32-bit) - Mode Live
 
