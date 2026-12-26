@@ -1,4 +1,4 @@
-# e-Broyeur - Outil d’effacement sécurisé et de formatage de disques 💽
+# e-Broyeur : effacement sécurisé et formatage de disques 💽
 
 <div style="display: flex; align-items: center;">
   <img src="./img/background" alt="Logo" width="120" style="margin-right: 20px;">
@@ -7,29 +7,100 @@
   </p>
 </div>
 
-## Méthodes d’effacement sécurisé
+> ⚠️ **Les données effacées sont définitivement perdues.** Vérifiez deux fois les disques sélectionnés.
 
-### Pour les HDD : plusieurs passes d’écrasement
-- Recommandé pour les disques durs mécaniques traditionnels.
-- Utilise plusieurs passes de données aléatoires suivies d’une passe de zéros.
-- Empêche la récupération des données via l’analyse physique des résidus magnétiques.
+## Principe de fonctionnement
 
-### Pour les SSD : effacement cryptographique
-- Recommandé pour les SSD et les supports flash.
-- Les options incluent :
-  - **Remplissage par données aléatoires** : écrasement avec des données aléatoires cryptographiquement sûres.
-  - **Remplissage par zéros** : effacement rapide en écrivant des zéros sur toutes les zones adressables.
-- Fonctionne avec ATA Secure Erase pour les périphériques compatibles.
+Supprimer un fichier ou formater rapidement un disque laisse les données récupérables. e-Broyeur **réécrit** le disque, puis le prépare à resservir.
 
-⚠️ **AVERTISSEMENT DE COMPATIBILITÉ SSD**
+```mermaid
+flowchart LR
+    A[Choix des disques] --> B{Méthode}
+    B -->|HDD| C[Écrasement en plusieurs passes]
+    B -->|SSD, clé USB| D[Effacement cryptographique]
+    C & D --> E[Nouvelle table de partition et formatage]
+    E --> F[Journal et rapport PDF]
+```
 
-Bien que cet outil puisse détecter et traiter les SSD, veuillez noter que :
+| Méthode | Fonctionnement | Conseillée pour |
+|---|---|---|
+| Écrasement standard | Passes de données aléatoires puis de zéros | Disques durs mécaniques |
+| Effacement cryptographique | Chiffrement LUKS du disque avec une clé abandonnée, puis remplissage aléatoire ou à zéro | SSD et mémoires flash |
 
-- **Wear leveling SSD** : rend les méthodes d’écrasement classiques moins efficaces.
-- **Sur-provisionnement** : de l’espace réservé caché peut conserver des données.
-- **Durée de vie du périphérique** : plusieurs passes peuvent réduire la longévité d’un SSD.
+Sur un SSD, la répartition de l’usure et l’espace réservé peuvent conserver des données hors d’atteinte de toute réécriture logicielle. Pour des données très sensibles, utilisez l’effacement matériel du fabricant ou la destruction physique.
 
-Pour les SSD, les méthodes d’effacement cryptographique sont recommandées à la place de plusieurs passes d’écrasement.
+## Comment utiliser l’outil
+
+1. Sélectionnez un ou plusieurs disques. Ils sont traités en parallèle ; le disque système actif est signalé.
+2. Choisissez la **méthode** et, pour l’écrasement, le nombre de passes.
+3. Choisissez le **système de fichiers** (ext4, NTFS, VFAT), la **table de partition** (MBR ou GPT) et le libellé.
+4. Lancez l’effacement et confirmez.
+5. Attendez la fin avant de débrancher, puis exportez le journal en PDF si vous devez en garder la preuve.
+
+Un **formatage seul** est aussi proposé : il n’efface pas les données de façon sécurisée.
+
+## Mode live et mode installé
+
+| | Live (`code/`) | Installé (`code_installer/`) |
+|---|---|---|
+| Usage | Intervention sur la machine à effacer | Station fixe recevant des disques |
+| Effacement et formatage | Utilisateur | Utilisateur |
+| Journaux (export, purge) | Utilisateur | Administrateur |
+| Arrêt et redémarrage | Utilisateur | Administrateur |
+
+Le panneau d’administration de la version installée demande de définir un mot de passe (**8 caractères minimum**) au premier accès. Il affiche aussi le nombre de supports blanchis, leur historique, et règle le nombre de passes par défaut.
+
+**Mode live**
+
+<div style="display: flex; align-items: center;">
+  <img src="./img/gui.png" alt="GUI" width="600" style="margin-right: 20px;">
+</div>
+
+**Mode installé**
+
+<div style="display: flex; align-items: center;">
+  <img src="./img/gui_installer.png" alt="GUI" width="600" style="margin-right: 20px;">
+</div>
+
+## Installation
+
+### ISO prête à l’emploi
+[Télécharger sur archive.org](https://archive.org/details/e-Broyeur-v7.1) (la version publiée peut être antérieure au code de cette branche).
+
+```text
+e-Broyeur-v7.3-64bits.iso : e2f069c9adef7d19c94c8861570f1bcfe999a6065a2f0d67f5bf7199ec92e5c7
+e-Broyeur-v7.3-32bits.iso : b48ff6eb0b7b448741ad8fc78049bc5474cd3b624b105242d4d179220d42cf81
+```
+
+### Construire l’ISO
+```bash
+git clone -b package https://github.com/Bolo101/e-Broyeur.git
+cd e-Broyeur
+```
+
+```bash
+cd iso
+make          # 64 bits
+make 32       # 32 bits (mode live seul)
+make all-iso  # les deux
+make clean
+```
+```bash
+# /dev/sdX : la clé USB (vérifiez avec lsblk, son contenu sera effacé)
+sudo dd if=e-Broyeur-v7.3-64bits.iso of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+Les images 64 bits protègent le menu GRUB : le démarrage normal est libre, mais toute modification des options demande un mot de passe aléatoire, généré à la construction et conservé nulle part. L’image 32 bits utilise `syslinux` sans mot de passe, avec la modification des options bloquée. Elle repose sur Debian 11, qui n’est plus maintenue.
+
+### Paquet Debian
+```bash
+./build-deb.sh
+sudo apt install ./ebroyeur_7.3_all.deb
+```
+
+`sudo broyeur` lance la variante live, `sudo broyeur-installer` la variante avec administration protégée.
+
+## Clés USB et performances
 
 ⚠️ **AVERTISSEMENT DE PERFORMANCE POUR CLÉS USB**
 
@@ -73,220 +144,17 @@ sudo systemctl restart systemd-udevd
 
 **Remarque** : les images ISO personnalisées incluent déjà ces règles d’optimisation.
 
----
-
-## Fonctionnalités ✨
-
-- **Double interface** : modes CLI et GUI pour plus de flexibilité.
-- **Détection intelligente des périphériques** : identifie automatiquement les périphériques électroniques et mécaniques.
-- **Prise en charge de LVM** : gère l’administration des disques LVM.
-- **Méthodes d’effacement sécurisé** :
-  - Plusieurs passes d’écrasement pour les HDD.
-  - Effacement cryptographique pour les SSD (remplissage aléatoire ou par zéros).
-- **Fonctions de sécurité** : détecte les disques système actifs et demande confirmation.
-- **Traitement parallèle** : efface plusieurs disques simultanément.
-- **Configuration après effacement** : partitionnement et formatage automatiques.
-- **Formats flexibles** : prise en charge des systèmes de fichiers NTFS, EXT4 et VFAT.
-- **Formatage seul** : formater uniquement le disque dans le format choisi, sans effacement des données.
-- **Choix de la table de partition** (MBR / GPT)
-- **Plusieurs options de déploiement** : exécution en Python, en commande Linux ou via ISO amorçable.
-- **Présentation améliorée de la liste des disques en mode GUI** : affiche des informations utiles sur les disques détectés.
-- **Système de journalisation complet** :
-  - **Suivi de progression en temps réel** : surveille l’état des opérations avec un journal détaillé des étapes.
-  - **Gestion des erreurs et récupération** : détection avancée des erreurs.
-  - **Journaux de session** : suit les sessions individuelles avec horodatage.
-  - **Historique complet des opérations** : conserve une trace d’audit complète de toutes les opérations sur les disques.
-  - **Export PDF** : exporte les journaux au format PDF pour impression ou archivage.
-
----
-
-## Mode Live vs mode Installateur
-
-L’ISO 64 bits précompilée intègre deux modes de démarrage.
-
-### Mode Live
-Le mode Live est conseillé lorsqu’on virtualise une machine en démarrant directement sur le système cible via une clé USB bootable contenant l’ISO. Le processus de virtualisation s’exécute entièrement depuis l’environnement Live, sans installation requise sur la machine hôte.
-
-Les utilisateurs ont accès à toutes les fonctionnalités, y compris la possibilité d’exporter les journaux vers un support externe avant d’éteindre la session.
-
-<div style="display: flex; align-items: center;">
-  <img src="./img/gui.png" alt="GUI" width="600" style="margin-right: 20px;">
-</div>
-
-### Mode Installateur
-Le mode Installateur est conçu pour une **station fixe de sanitisation**, où les disques physiques retirés de leurs machines d’origine, ou des périphériques externes, sont directement connectés à la station pour être nettoyés. Ce mode vise une configuration permanente et dédiée, plutôt qu’une intervention sur site.
-
-Toutes les fonctionnalités sont disponibles pour l’utilisateur, à l’exception des opérations suivantes, qui sont **réservées à l’accès administrateur (protégé par mot de passe)** :
-
-| Action protégée | Raison |
-|---|---|
-| Export des journaux depuis la station | Prévenir l’extraction non autorisée de données |
-| Purge des journaux | Préserver l’intégrité de la trace d’audit |
-| Redémarrage et arrêt du système | Assurer la disponibilité de la station |
-| Quitter le mode kiosque | Maintenir un environnement contrôlé |
-
-<div style="display: flex; align-items: center;">
-  <img src="./img/gui_installer.png" alt="GUI" width="600" style="margin-right: 20px;">
-</div>
-
-### Comparaison rapide
-
-| | Mode Live | Mode Installateur |
-|---|---|---|
-| **Cas d’usage** | Intervention sur site, démarrage sur la machine cible | Station fixe, connexion de disques externes |
-| **Installation requise** | Non | Oui |
-| **Export des journaux** | ✅ Utilisateur | 🔒 Administrateur uniquement |
-| **Purge des journaux** | ✅ Utilisateur | 🔒 Administrateur uniquement |
-| **Redémarrage / arrêt** | ✅ Utilisateur | 🔒 Administrateur uniquement |
-| **Quitter le mode kiosque** | ✅ Utilisateur | 🔒 Administrateur uniquement |
-| **Effacement de disques externes** | ✅ Utilisateur | ✅ Utilisateur |
-| **Formatage de disques externes** | ✅ Utilisateur | ✅ Utilisateur |
-
-## Prérequis 📋
-
-- **Privilèges root** (nécessaires pour l’accès aux disques).
-- **Python 3** avec **Tkinter** (pour le mode GUI).
-- **Connaissances de base en gestion de disques** : cet outil **efface définitivement** les données ⚠️.
-
-## Installation et utilisation 🚀
-
-### Utilisation du code Python 🐍
-⚠️ **Si vous souhaitez installer le système avec un panneau d’administration, utilisez le dossier *code_installer* au lieu du dossier *code*.**
-
-```bash
-git clone https://github.com/Bolo101/e-broyeur.git
-cd e-broyeur/code/python
-sudo python3 main.py         # Mode GUI (par défaut)
-sudo python3 main.py --cli   # Mode ligne de commande
-```
-
-### Installation en tant que commande Linux 💻
-
-```bash
-sudo mkdir -p /usr/local/bin/e-broyeur
-sudo cp e-broyeur/code/python/*.py /usr/local/bin/e-broyeur
-sudo chmod +x /usr/local/bin/e-broyeur/main.py
-sudo ln -s /usr/local/bin/e-broyeur/main.py /usr/local/bin/e-broyeur
-
-# Puis exécuter :
-sudo e-broyeur           # Mode GUI
-sudo e-broyeur --cli     # Mode CLI
-```
-
-### Utilisation via ISO amorçable 💿
-
-1. **Créer ou télécharger l’ISO** :
-
-    - **Créer l’ISO** :
-
-    Choisissez la version ISO souhaitée, 32 bits ou 64 bits, XFCE (plus léger) ou KDE.
-
-    ```bash
-    cd iso/
-    make
-    make 32      # environnement 32 bits (sans mode installateur)
-    make all-iso # génère les 4 ISO
-    make clean   # nettoie les fichiers de build
-    make help    # affiche le message d’aide
-    ```
-
-    - **ISO précompilée**
-
-    Télécharger la version précompilée : [e-Broyeur ISO v7.3](https://archive.org/details/e-Broyeur-v7.1)
-
-    ```txt
-    - e-Broyeur-v7.3-64bits.iso : e2f069c9adef7d19c94c8861570f1bcfe999a6065a2f0d67f5bf7199ec92e5c7
-    - e-Broyeur-v7.3-32bits.iso : b48ff6eb0b7b448741ad8fc78049bc5474cd3b624b105242d4d179220d42cf81
-    ```
-
-2. **Flasher sur une clé USB** :
-   ```bash
-   sudo dd if=e-Broyeur*.iso of=/dev/sdX bs=4M status=progress
-   ```
-
-3. **Démarrer depuis la clé USB** et suivre les instructions à l’écran.
-
-## Options de ligne de commande ⌨️
-
-```bash
-# Options de formatage
--f ext4|ntfs|vfat, --filesystem ext4|ntfs|vfat
-
-# Nombre de passes d’effacement
--p NUMBER, --passes NUMBER
-
-# Mode d’interface
---cli           # Utiliser l’interface en ligne de commande
-
-# Exemples :
-python3 main.py -f ext4 -p 3      # GUI, EXT4, 3 passes
-python3 main.py --cli -f ntfs     # CLI, NTFS, passes par défaut
-```
-
-## Structure du projet 🏗
+## Structure
 
 ```text
-project/
-├── README.md               # Documentation
-├── code/                   # Scripts Python
-│   ├── disk_erase.py       # Module d’effacement
-│   ├── disk_format.py      # Module de formatage
-│   ├── disk_operations.py  # Opérations sur les disques
-│   ├── disk_partition.py   # Module de partitionnement
-│   ├── gui_interface.py    # Interface graphique
-│   ├── cli_interface.py    # Interface en ligne de commande
-│   ├── log_handler.py      # Fonctionnalité de journalisation
-│   ├── main.py             # Logique principale du programme
-│   └── utils.py            # Fonctions utilitaires
-├── code_installer
-│   ├── admin_interface.py  # Administration pannel
-│   ├── cli_interface.py
-│   ├── config_manager.py
-│   ├── disk_erase.py
-│   ├── disk_format.py
-│   ├── disk_operations.py
-│   ├── disk_partition.py
-│   ├── export_manager.py
-│   ├── gui_interface.py
-│   ├── log_handler.py
-│   ├── main.py
-│   ├── stats_manager.py
-│   └── utils.py
-├── img
-│   ├── background
-│   ├── gui_installer.png
-│   └── gui.png
-├── iso
-│   ├── iso-32-bits
-│   │   └── forgeIso32.sh  # Générateur d’ISO
-│   ├── iso-64-bits        # Automatisation du build
-│   │   └── forgeIso64.sh  # Générateur d’ISO
-│   └── makefile
-├── setup.sh                # Installateur de dépendances
-└── LICENSE                 # Licence CC 4.0
+code/             variante live
+code_installer/   variante avec administration
+iso/              scripts de construction (32 et 64 bits)
+build-deb.sh      paquet Debian
 ```
-
-## Notes de sécurité ⚠️
-
-- **Perte de données** : cet outil **efface définitivement** les données. Sauvegardez d’abord les informations importantes.
-- **Accès root** : exécutez-le avec les privilèges appropriés (root/sudo).
-- **Types de stockage** : différentes méthodes d’effacement sont optimisées selon la technologie de stockage :
-  - Pour les HDD : plusieurs passes d’écrasement.
-  - Pour les SSD : effacement cryptographique (remplissage aléatoire ou par zéros).
-- **Protection du système** : l’outil détecte et signale les disques système actifs.
-- **Trace d’audit** : conservez les fichiers journaux pour la conformité et le dépannage.
 
 ## Licence ⚖️
 
-Ce projet est sous licence [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+Ce projet est sous licence [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Voir le fichier `LICENSE`.
 
-![Creative Commons License](https://i.creativecommons.org/l/by-nc-sa/4.0/88x31.png)
-
-Vous êtes libre de :
-- **Partager** : copier et redistribuer le matériel.
-- **Adapter** : remixer, transformer et construire à partir du matériel.
-
-Sous les conditions suivantes :
-- **Attribution** : fournir une attribution appropriée.
-- **NonCommercial** : usage commercial interdit.
-- **ShareAlike** : distribuer les modifications sous la même licence.
+![Creative Commons License](https://i.creativecommons.org/l/by/4.0/88x31.png)
