@@ -79,7 +79,7 @@ cd e-Broyeur
 ```
 
 ```bash
-cd iso
+# depuis la racine du dépôt
 make          # 64 bits
 make 32       # 32 bits (mode live seul)
 make all-iso  # les deux
@@ -149,6 +149,7 @@ sudo systemctl restart systemd-udevd
 ```text
 code/             variante live
 code_installer/   variante avec administration
+makefile          construction des ISO
 iso/              scripts de construction (32 et 64 bits)
 build-deb.sh      paquet Debian
 ```
