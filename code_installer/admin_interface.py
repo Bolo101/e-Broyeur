@@ -7,11 +7,9 @@ Fonctionnalités :
 • Export de fichiers vers support amovible
 • Purge des logs
 • Changement du mot de passe admin
-• Quitter (ferme l'application → retour à l'OS)
 • Redémarrer / Éteindre
 """
 import subprocess
-import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -484,12 +482,6 @@ class AdminInterface(tk.Toplevel):
             text="↺ Redémarrer",
             command=self._reboot,
             style="AdminSys.TButton",
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            sys_frame,
-            text="← Quitter vers l'OS",
-            command=self._exit_to_os,
-            style="AdminSys.TButton",
         ).pack(side=tk.LEFT)
 
         ttk.Separator(body).pack(fill=tk.X, pady=8)
@@ -727,15 +719,6 @@ class AdminInterface(tk.Toplevel):
                 subprocess.run(["reboot"], check=False)
             except FileNotFoundError:
                 subprocess.run(["shutdown", "-r", "now"], check=False)
-
-    def _exit_to_os(self) -> None:
-        if messagebox.askyesno(
-            "Quitter vers l'OS",
-            "Fermer l'application et retourner au système d'exploitation ?",
-            parent=self,
-        ):
-            log_application_exit("Sortie vers l'OS via admin")
-            self._parent.destroy()
 
 
 # ── Point d'entrée ────────────────────────────────────────────────────────────

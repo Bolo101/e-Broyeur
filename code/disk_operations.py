@@ -10,7 +10,7 @@ from disk_erase import erase_disk_crypto, erase_disk_hdd, get_disk_serial, is_ss
 from disk_format import format_disk
 from disk_partition import partition_disk, check_partition_table_compat, PartitionTableError
 from log_handler import log_error, log_info, log_erase_operation
-from utils import get_base_disk, get_physical_drives_for_logical_volumes, run_command
+from utils import check_disk_not_in_use, get_base_disk, get_physical_drives_for_logical_volumes, run_command
 
 
 def process_disk(disk: str, fs_choice: str, passes: int,
@@ -29,6 +29,9 @@ def process_disk(disk: str, fs_choice: str, passes: int,
             log_func(msg)
 
     try:
+        # Jamais d'effacement d'un disque en cours d'utilisation
+        check_disk_not_in_use(disk)
+
         # Contrôle de compatibilité AVANT tout effacement
         error = check_partition_table_compat(disk, partition_table)
         if error:

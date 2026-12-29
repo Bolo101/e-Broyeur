@@ -65,10 +65,9 @@ def get_partition_name(disk_name: str) -> str:
     Gère NVMe (nvme0n1 -> nvme0n1p1) et disques standards (sda -> sda1).
     """
     disk_name = disk_name.replace('/dev/', '')
-    if 'nvme' in disk_name:
+    if disk_name[-1].isdigit():   # nvme0n1, mmcblk0
         return f"{disk_name}p1"
-    else:
-        return f"{disk_name}1"
+    return f"{disk_name}1"
 
 
 def partition_disk(disk: str, partition_table: str = "mbr") -> None:

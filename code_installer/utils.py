@@ -37,6 +37,18 @@ def run_command(command_list: list[str], exit_on_error: bool = True) -> str:
         sys.exit(130)
 
 
+def check_disk_not_in_use(device: str) -> None:
+    """
+    Refuse un disque dont une partition ou un volume est monté ou sert de swap.
+    Si la vérification échoue, l'exception interrompt aussi l'opération.
+    """
+    name = device.replace('/dev/', '')
+    output = run_command(["lsblk", "-n", "-o", "MOUNTPOINT", f"/dev/{name}"],
+                         exit_on_error=False)
+    if output.strip():
+        raise RuntimeError(f"{name} est utilisé (monté ou swap) : opération refusée.")
+
+
 def get_disk_filesystem(device: str) -> str:
     """
     Détecte le système de fichiers de la première partition d'un disque via lsblk.
@@ -296,10 +308,9 @@ def get_base_disk(device_name: str) -> str:
     import re
 
     try:
-        if 'nvme' in device_name:
-            match = re.match(r'(nvme\d+n\d+)', device_name)
-            if match:
-                return match.group(1)
+        match = re.match(r'(nvme\d+n\d+|mmcblk\d+)', device_name)
+        if match:
+            return match.group(1)
 
         match = re.match(r'([a-zA-Z/]+[a-zA-Z])', device_name)
         if match:
