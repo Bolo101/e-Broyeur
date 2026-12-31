@@ -65,11 +65,14 @@ Le panneau d’administration de la version installée demande de définir un mo
 ## Installation
 
 ### ISO prête à l’emploi
-[Télécharger sur archive.org](https://archive.org/details/e-Broyeur-v7.1) (la version publiée peut être antérieure au code de cette branche).
+
+[e-Broyeur 7.3 64 bits](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-64bits.iso).
+
+[e-Broyeur 7.3 32 bits](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-32bits.iso).
 
 ```text
-e-Broyeur-v7.3-64bits.iso : e2f069c9adef7d19c94c8861570f1bcfe999a6065a2f0d67f5bf7199ec92e5c7
-e-Broyeur-v7.3-32bits.iso : b48ff6eb0b7b448741ad8fc78049bc5474cd3b624b105242d4d179220d42cf81
+e-Broyeur-v7.3-64bits.iso : 1c857ce0065950a71376faa8e72e1a58b7021458393454ea357c371c60484e16
+e-Broyeur-v7.3-32bits.iso : 171bcf31235018cf79e6e1e2eb30962f165970a029533962decff0ebba4f28c8
 ```
 
 ### Construire l’ISO
