@@ -66,18 +66,37 @@ Le panneau d’administration de la version installée demande de définir un mo
 
 ### ISO prête à l’emploi
 
-[e-Broyeur 7.3 64 bits](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-64bits.iso).
+- [**Télécharger e-Broyeur-v7.3-64bits.iso**](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-64bits.iso)
+- [**Télécharger e-Broyeur-v7.3-32bits.iso**](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-32bits.iso)
 
-[e-Broyeur 7.3 32 bits](https://archive.org/download/Bolo101softwares/e-Broyeur-v7.3-32bits.iso).
+Empreintes SHA-256 :
 
 ```text
 e-Broyeur-v7.3-64bits.iso : 1c857ce0065950a71376faa8e72e1a58b7021458393454ea357c371c60484e16
 e-Broyeur-v7.3-32bits.iso : 171bcf31235018cf79e6e1e2eb30962f165970a029533962decff0ebba4f28c8
 ```
 
+**Vérification.** Gardez la ligne du fichier téléchargé. Avant de copier une image sur une clé, vérifiez qu’elle n’a été ni altérée ni tronquée pendant le téléchargement. Lancez la commande dans le dossier où se trouve le fichier.
+
+Sous Linux, la réponse attendue est `OK` :
+
+```bash
+echo "1c857ce0065950a71376faa8e72e1a58b7021458393454ea357c371c60484e16  e-Broyeur-v7.3-64bits.iso" | sha256sum -c
+echo "171bcf31235018cf79e6e1e2eb30962f165970a029533962decff0ebba4f28c8  e-Broyeur-v7.3-32bits.iso" | sha256sum -c
+```
+
+Sous Windows (PowerShell), la réponse attendue est `True` :
+
+```powershell
+(Get-FileHash e-Broyeur-v7.3-64bits.iso -Algorithm SHA256).Hash -eq "1c857ce0065950a71376faa8e72e1a58b7021458393454ea357c371c60484e16"
+(Get-FileHash e-Broyeur-v7.3-32bits.iso -Algorithm SHA256).Hash -eq "171bcf31235018cf79e6e1e2eb30962f165970a029533962decff0ebba4f28c8"
+```
+
+Si la vérification échoue, n’utilisez pas l’image et téléchargez-la de nouveau.
+
 ### Construire l’ISO
 ```bash
-git clone -b package https://github.com/Bolo101/e-Broyeur.git
+git clone https://github.com/Bolo101/e-Broyeur.git
 cd e-Broyeur
 ```
 
